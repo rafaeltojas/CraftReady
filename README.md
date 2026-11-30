@@ -1,12 +1,26 @@
 # Craft Ready
 
-Craft Ready tracks **Mooncloth**, **Dedicated Study**, **Salt Shaker** and **Alchemy transmutes** across your World of Warcraft Forever characters. A colored icon means at least one character is ready. A gray icon shows how long until the first character is ready. When some characters are ready and others are waiting, the top number counts the ready characters and the bottom timer shows the next cooldown. Hover over an icon to see each character's status.
+Craft Ready tracks profession cooldowns **longer than one hour** across your World of Warcraft Forever characters. A colored icon means at least one character is ready. A gray icon shows how long until the first character is ready. When some characters are ready and others are waiting, the top number counts the ready characters and the bottom timer shows the next cooldown. Hover over an icon to see each character's status.
+
+| Profession | Cooldown | Time after use |
+| --- | --- | --- |
+| Tailoring | Mooncloth | 95h |
+| Leatherworking | Salt Shaker | 71h |
+| Alchemy | Arcanite or Legionite / essence conversions / Refined Scale of Onyxia | 47h / 23h / 2h, shared |
+| Blacksmithing | Signet of Expertise (summons a Hammer of Expertise) | 3h |
+| Engineering | Snowmaster 9000 | 23h |
+| Engineering devices | Everlook, Gadgetzan and Mt. Hyjal transporters | 4h, shared |
+| Legacy profession talent | Dedicated Study | 23h |
 
 ## Alchemy
 
-Log into each alchemist and open their own Alchemy window once to register learned recipes and any cooldowns already running. Iron to Gold and Mithril to Truesilver each have a separate one-hour timer. Arcanite, Legionite, the eight essence conversions and Elemental Fire use one shared icon. Hover over it to see which recipes each character knows.
+Log into each alchemist and open their own Alchemy window once to register learned recipes and any cooldowns already running. Hover over the shared icon to see which eligible recipes each character knows. Iron to Gold and Mithril to Truesilver take exactly one hour and are excluded.
 
-The tracker reads the cooldown reported by the game. After a successful cast it can immediately start the expected timer for that recipe, including 47 hours for Arcanite or Legionite, 23 hours for an essence conversion, and 10 minutes for Elemental Fire. These groups follow the Forever client's [spell categories](https://wago.tools/db2/SpellCategories?build=1.60.1.71139) and [cooldown data](https://wago.tools/db2/SpellCooldowns?build=1.60.1.71139).
+The timer starts on a successful cast and follows the cooldown reported by the game. Casting Elemental Fire can block a learned long transmute for ten minutes. The shared icon shows when that long recipe becomes available again. [Forever spell categories](https://wago.tools/db2/SpellCategories?build=1.60.1.71139) and [spell cooldowns](https://wago.tools/db2/SpellCooldowns?build=1.60.1.71139).
+
+## Profession tools
+
+Carry or equip the device on each character you want to track. The Signet requires Blacksmithing 185 and the Snowmaster requires Engineering 190. The reusable transporters require Goblin Engineering 260 for Everlook, Gnomish Engineering 260 for Gadgetzan, or Engineering 300 for Mt. Hyjal. The three limited-charge field transporters also count for characters carrying them. All six use the same four-hour timer per character. Hover over the transporter icon to see the devices available to each character. [Forever item effects](https://wago.tools/db2/ItemEffect?build=1.60.1.71139).
 
 ## Show or hide cooldowns
 

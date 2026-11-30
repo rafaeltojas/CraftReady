@@ -60,8 +60,14 @@ C_Spell = {
 }
 C_Item = {
     GetItemNameByID = noop, GetItemIconByID = noop,
-    GetItemCount = function(id) assert(id == 15846) return actor.shaker or 0 end,
-    GetItemCooldown = function(id) assert(id == 15846) return actor.started, actor.itemCD or 0, true end,
+    GetItemCount = function(id)
+        if id == 15846 then return actor.shaker or 0 end
+        return actor.items and actor.items[id] or 0
+    end,
+    GetItemCooldown = function(id)
+        local cd = id == 15846 and actor.itemCD or actor.itemTimes and actor.itemTimes[id]
+        return actor.started, cd or 0, true
+    end,
 }
 C_SkillInfo = { GetSkillLineInfoByID = function(id) return { rank = actor.ranks[id] or 0 } end }
 C_Traits = {
@@ -210,6 +216,15 @@ local alch = { guid = "alch", ranks = {[171]=300,[95]=200}, known = {}, cooldown
 for _, id in ipairs({ARC, LEGION, AIR, 17560, 17561, 17562, 17563, 17564, 17565, 17566, FIRE, GOLD, SILVER}) do
     alch.recipes[id] = {learned = true}
 end
+CraftReadyDB.longCooldownsOnly = nil
+CraftReadyDB.characters.old = { name = "Old", transmutes = {[FIRE]=true,[GOLD]=true,[SILVER]=true},
+    eligible = {[ARC]=true,[GOLD]=true,[SILVER]=true}, readyAt = {[ARC]=0,[GOLD]=now+3600,[SILVER]=0} }
+CraftReadyDB.characters.oldLong = { name = "Old Long", transmutes = {[FIRE]=true,[ARC]=true},
+    eligible = {[ARC]=true}, readyAt = {[ARC]=now+82800} }
+login(alch)
+assert(not next(CraftReadyDB.characters.old.eligible) and not CraftReadyDB.characters.old.readyAt[GOLD])
+assert(CraftReadyDB.characters.oldLong.eligible[ARC] and CraftReadyDB.characters.oldLong.readyAt[ARC] == now+82798)
+CraftReadyDB.characters.oldLong = nil
 login(alch)
 fire("TRADE_SKILL_SHOW")
 advance(1)
@@ -222,8 +237,8 @@ alch.changing, alch.recipeTimes[LEGION] = false, 1800
 fire("TRADE_SKILL_LIST_UPDATE")
 advance(1)
 local data = CraftReadyDB.characters.alch
-assert(#icons == 6 and #icons[4].pending == 1 and icons[4].timer.text == "30m")
-assert(#icons[5].names == 1 and #icons[6].names == 1)
+assert(#icons == 7 and #icons[4].pending == 1 and icons[4].timer.text == "30m")
+assert(not data.eligible[GOLD] and not data.eligible[SILVER] and not data.transmutes[FIRE])
 icons[4].scripts.OnEnter(icons[4])
 assert(icons[4].label == "Alchemy Transmute (shared)" and GameTooltip.notes[1]:find(tostring(LEGION), 1, true))
 icons[4].scripts.OnLeave()
@@ -231,18 +246,18 @@ alch.recipeTimes[LEGION] = nil
 for _, cast in ipairs({{ARC,169200},{LEGION,169200},{AIR,82800},{17560,82800},{17561,82800},
     {17562,82800},{17563,82800},{17564,82800},{17565,82800},{17566,82800},{FIRE,600},{22430,7200}}) do
     fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", cast[1])
-    assert(data.readyAt[ARC] == now + cast[2] and not data.transmutes[22430])
+    assert(data.readyAt[ARC] == now + cast[2])
     advance(1)
-    assert(data.readyAt[ARC] == now + cast[2] - 1 and #icons[5].names == 1 and #icons[6].names == 1)
+    assert(data.readyAt[ARC] == now + cast[2] - 1 and #icons[4].pending == 1)
 end
+assert(data.transmutes[22430])
 alch.recipeTimes[AIR] = 45 -- A learned recipe reports the true shared cooldown.
 fire("TRADE_SKILL_LIST_UPDATE")
 advance(1)
 assert(data.readyAt[ARC] == now + 45)
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", GOLD)
-assert(data.readyAt[GOLD] == now + 3600 and #icons[6].names == 1)
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", SILVER)
-assert(data.readyAt[SILVER] == now + 3600 and data.readyAt[ARC] == now + 45)
+assert(not data.readyAt[GOLD] and not data.readyAt[SILVER] and data.readyAt[ARC] == now + 45)
 local other = { guid="other", realm="Other", ranks={[171]=275}, known={[AIR]=true}, cooldowns={} }
 login(other)
 assert(#icons[4].names == 1 and #icons[4].pending == 1 and icons[4].count.text == "1")
@@ -250,13 +265,76 @@ SlashCmdList.CRAFTREADY("timers off")
 assert(icons[4].shown and not icons[5].shown and not icons[6].shown)
 advance(46)
 assert(#icons[4].names == 2 and not icons[5].shown)
-advance(3600)
-assert(icons[5].shown and icons[6].shown and #icons[5].names == 1)
 other.ranks, other.known = {[95]=200}, {}
 fire("SKILL_LINES_CHANGED")
 advance(1)
 assert(not CraftReadyDB.characters.other.eligible[ARC] and #icons[4].names == 1)
 alch.recipeTimes, alch.recipes = {}, {}
 login(alch)
-assert(#icons[4].names == 1 and #icons[5].names == 1 and #icons[6].names == 1)
-print("PASS: 13 alchemy transmutes, three cooldowns, learned recipes, foreign books, live corrections and offline alts")
+assert(#icons[4].names == 1 and not icons[5].shown and not icons[6].shown)
+local short = { guid="short", ranks={[171]=300}, known={[GOLD]=true,[SILVER]=true,[FIRE]=true}, cooldowns={} }
+login(short)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", FIRE)
+advance(1)
+assert(not CraftReadyDB.characters.short.eligible[ARC])
+short.known[22430] = true
+fire("SPELLS_CHANGED")
+advance(1)
+assert(CraftReadyDB.characters.short.eligible[ARC] and CraftReadyDB.characters.short.readyAt[ARC] > now)
+print("PASS: long Alchemy recipes, shared short lockout, single-recipe characters and offline migration")
+
+local smith, snow, port = 11209, 21935, 23442
+local engineer = { guid="eng", realm="Eng", ranks={[164]=184,[202]=189}, known={},
+    cooldowns={}, items={[8703]=1,[17716]=1,[18984]=1,[18986]=1,[260823]=1}, itemTimes={} }
+login(engineer)
+local eng = CraftReadyDB.characters.eng
+assert(not eng.eligible[smith] and not eng.eligible[snow] and not eng.eligible[port])
+engineer.ranks[164], engineer.ranks[202] = 185, 260
+fire("SKILL_LINES_CHANGED")
+advance(1)
+assert(icons[5].shown and icons[6].shown and not icons[7].shown)
+engineer.known[20219] = true
+fire("SPELLS_CHANGED")
+advance(1)
+assert(eng.devices[18986] and not eng.devices[18984] and not eng.devices[260823])
+icons[7].scripts.OnEnter(icons[7])
+assert(#GameTooltip.notes == 1 and GameTooltip.notes[1] == "Ultrasafe Transporter: Gadgetzan")
+icons[7].scripts.OnLeave()
+engineer.ranks[202], engineer.known[20222] = 300, true
+fire("SKILL_LINES_CHANGED")
+advance(1)
+assert(eng.devices[18984] and eng.devices[260823] and #icons[7].names == 1)
+for _, use in ipairs({{11209,smith,3},{21935,snow,23},{23442,port,4},{23453,port,4},{1269339,port,4}}) do
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", use[1])
+    advance(1)
+    assert(eng.readyAt[use[2]] == now + use[3]*3600-1)
+end
+engineer.itemTimes[8703] = 30
+engineer.itemTimes[260823], engineer.started = 14400, uptime - 14390
+fire("PLAYER_EQUIPMENT_CHANGED")
+advance(1)
+assert(eng.readyAt[smith] > now + 10000 and eng.readyAt[port] == now+9)
+local novice = { guid="novice", realm="Novice", ranks={}, known={}, cooldowns={}, items={[260819]=1,[260820]=1,[260821]=1} }
+login(novice)
+assert(icons[7].shown and #icons[7].names == 1)
+icons[7].scripts.OnEnter(icons[7])
+assert(GameTooltip.notes[1]:find("Gadgetzan") and GameTooltip.notes[1]:find("Everlook") and GameTooltip.notes[1]:find("Hyjal"))
+icons[7].scripts.OnLeave()
+SlashCmdList.CRAFTREADY("timers on")
+assert(#icons[7].pending == 1 and #icons[7].names == 1)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 23453)
+SlashCmdList.CRAFTREADY("timers off")
+assert(not icons[7].shown)
+advance(10)
+assert(icons[7].shown and icons[7].names[1] == "Test - Eng")
+novice.items = {}
+fire("BAG_UPDATE_DELAYED")
+advance(1)
+assert(not CraftReadyDB.characters.novice.eligible[port])
+novice.items[260821] = 1
+fire("BAG_UPDATE_DELAYED")
+advance(1)
+assert(CraftReadyDB.characters.novice.readyAt[port] > now and #icons[7].names == 1)
+advance(14400)
+assert(#icons[7].names == 2)
+print("PASS: profession ranks, specializations, equipped tools, charged items, shared timers and expiry on alts")

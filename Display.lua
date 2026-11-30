@@ -29,12 +29,20 @@ local function countdown(seconds, detailed)
     return math.ceil(seconds) .. "s", 1
 end
 
-local function recipeList(ids, character)
+local function groupDetails(skill, character)
     local names = {}
-    for _, id in ipairs(ids) do
-        if character.transmutes and character.transmutes[id] then
-            local info = C_Spell.GetSpellInfo(id)
-            if info and info.name then names[#names + 1] = info.name end
+    if skill.variants then
+        for _, variant in ipairs(skill.variants) do
+            if character.devices and character.devices[variant.item] then
+                names[#names + 1] = C_Item.GetItemNameByID(variant.item) or variant.name
+            end
+        end
+    else
+        for _, id in ipairs(skill.recipes) do
+            if character.transmutes and character.transmutes[id] then
+                local info = C_Spell.GetSpellInfo(id)
+                if info and info.name then names[#names + 1] = info.name end
+            end
         end
     end
     return table.concat(names, ", ")
@@ -152,7 +160,7 @@ function addon.Render()
             local at = character.eligible[skill.id] and character.readyAt[skill.id]
             if at then
                 if recipes and (at <= now or CraftReadyDB.showCooldowns) then
-                    recipes[character.name] = recipeList(skill.recipes, character)
+                    recipes[character.name] = groupDetails(skill, character)
                 end
                 if at <= now then
                     names[#names + 1] = character.name

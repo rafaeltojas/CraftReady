@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: Craft Ready
-## Notes: Tracks Mooncloth, Dedicated Study, Salt Shaker and Alchemy transmute cooldowns across characters. Use /craftready to move the icons.
+## Notes: Tracks profession cooldowns longer than one hour across characters. Use /craftready to move the icons.
 ## Category: Professions
 ## IconTexture: Interface\Icons\INV_Fabric_MoonRag_01
-## Version: 1.2.0
+## Version: 1.3.0
 ## SavedVariables: CraftReadyDB
 
 Tracker.lua

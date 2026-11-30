@@ -2,13 +2,10 @@ local _, addon = ...
 
 local MOON, STUDY, SALT = 18560, 1225469, 19566
 local SHAKER_ITEM = 15846
-local ALCHEMY, ARCANITE, GOLD, TRUESILVER = 171, 17187, 11479, 11480
-local REFINE_SCALE = 22430
+local ALCHEMY, ARCANITE, ELEMENTAL_FIRE = 171, 17187, 25146
 local transmutes = {
     { id = ARCANITE, name = "Alchemy Transmute (shared)", shared = true, icon = "Interface\\Icons\\INV_Misc_StoneTablet_05",
-      recipes = { ARCANITE, 1317279, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 } },
-    { id = GOLD, name = "Transmute: Iron to Gold", icon = "Interface\\Icons\\INV_Ingot_03", recipes = { GOLD } },
-    { id = TRUESILVER, name = "Transmute: Mithril to Truesilver", icon = "Interface\\Icons\\INV_Ingot_08", recipes = { TRUESILVER } },
+      recipes = { ARCANITE, 1317279, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 22430 } },
 }
 addon.skills = {
     { id = MOON, name = "Mooncloth", icon = "Interface\\Icons\\INV_Fabric_MoonRag_01" },
@@ -20,8 +17,8 @@ addon.skills = {
 -- cast and the client's first positive cooldown reading. Category 310 is shared.
 local fallbackSeconds = {
     [MOON] = 95 * 3600, [STUDY] = 23 * 3600, [SALT] = 71 * 3600,
-    [GOLD] = 3600, [TRUESILVER] = 3600, [ARCANITE] = 47 * 3600, [1317279] = 47 * 3600,
-    [25146] = 600, [REFINE_SCALE] = 2 * 3600,
+    [ARCANITE] = 47 * 3600, [1317279] = 47 * 3600,
+    [ELEMENTAL_FIRE] = 600, [22430] = 2 * 3600,
 }
 local transmuteGroup = {}
 for _, group in ipairs(transmutes) do
@@ -29,6 +26,31 @@ for _, group in ipairs(transmutes) do
     for _, id in ipairs(group.recipes) do
         transmuteGroup[id] = group.id
         if not fallbackSeconds[id] then fallbackSeconds[id] = 23 * 3600 end -- Essence conversions.
+    end
+end
+
+-- ItemEffect in Forever 1.60.1. The six transporters share item category 2467.
+local devices = {
+    { id = 11209, name = "Signet of Expertise", item = 8703, hours = 3, icon = "Interface\\Icons\\INV_Jewelry_Ring_13",
+      variants = { { item = 8703, spell = 11209, profession = 164, rank = 185 } } },
+    { id = 21935, name = "Snowmaster 9000", item = 17716, hours = 23, icon = "Interface\\Icons\\INV_Ammo_Snowball",
+      variants = { { item = 17716, spell = 21935, profession = 202, rank = 190 } } },
+    { id = 23442, name = "Engineering Transporters", shared = true, item = 18984, hours = 4, icon = "Interface\\Icons\\INV_Misc_EngGizmos_07",
+      variants = {
+        { item = 18984, spell = 23442, profession = 202, rank = 260, specialty = 20222, name = "Dimensional Ripper - Everlook" },
+        { item = 18986, spell = 23453, profession = 202, rank = 260, specialty = 20219, name = "Ultrasafe Transporter: Gadgetzan" },
+        { item = 260823, spell = 1269339, profession = 202, rank = 300, name = "Dimensional Transporter - Mt. Hyjal" },
+        { item = 260819, spell = 23453, name = "EZ-Thro Field Transporter: Gadgetzan" },
+        { item = 260820, spell = 23442, name = "SAF-T Emergency Ripper: Everlook" },
+        { item = 260821, spell = 1269339, name = "EZ and SAF Field Transporter: Mt. Hyjal" },
+      } },
+}
+local deviceGroup = {}
+for _, group in ipairs(devices) do
+    table.insert(addon.skills, group)
+    for _, variant in ipairs(group.variants) do
+        deviceGroup[variant.spell] = group.id
+        fallbackSeconds[variant.spell] = group.hours * 3600
     end
 end
 local character, tradeOpen, refreshQueued
@@ -145,6 +167,47 @@ local function refreshAlchemy(readable, openProfession, now)
     return changed
 end
 
+local function migrateShortTransmutes(db)
+    if db.longCooldownsOnly then return end
+    for _, entry in pairs(db.characters) do
+        local learned = entry.transmutes
+        if learned then
+            learned[11479], learned[11480], learned[ELEMENTAL_FIRE] = nil, nil, nil
+            if not next(learned) then entry.eligible[ARCANITE] = nil end
+        end
+        entry.eligible[11479], entry.eligible[11480] = nil, nil
+        entry.readyAt[11479], entry.readyAt[11480] = nil, nil
+    end
+    db.longCooldownsOnly = true
+end
+
+local function refreshDevices(now)
+    local owned = character.devices or {}
+    character.devices = owned
+    local changed = false
+    for _, group in ipairs(devices) do
+        local eligible, longest
+        for _, variant in ipairs(group.variants) do
+            local usable = (not variant.profession or skillRank(variant.profession) >= variant.rank)
+                and (not variant.specialty or known(variant.specialty))
+                and C_Item.GetItemCount(variant.item) > 0 or nil
+            if owned[variant.item] ~= usable then owned[variant.item], changed = usable, true end
+            if usable then
+                eligible = true
+                local start, duration, enabled = C_Item.GetItemCooldown(variant.item)
+                local seconds = remaining(start, duration, enabled)
+                if seconds then
+                    -- Equipping a trinket can briefly lock it independently of its profession cooldown.
+                    if duration <= 3600 then seconds = 0 end
+                    longest = math.max(longest or 0, seconds)
+                end
+            end
+        end
+        if record(group.id, eligible, longest, now) then changed = true end
+    end
+    return changed
+end
+
 local function refresh()
     if not character then return end
     local now = GetServerTime()
@@ -170,7 +233,8 @@ local function refresh()
     end
     local saltChanged = record(SALT, hasShaker, saltSeconds, now)
     local alchemyChanged = refreshAlchemy(readable, openProfession, now)
-    if moonChanged or studyChanged or saltChanged or alchemyChanged then addon.Render() end
+    local devicesChanged = refreshDevices(now)
+    if moonChanged or studyChanged or saltChanged or alchemyChanged or devicesChanged then addon.Render() end
 end
 
 local function queueRefresh()
@@ -184,7 +248,7 @@ end
 
 for _, event in ipairs({
     "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED",
-    "SKILL_LINES_CHANGED", "TRAIT_CONFIG_UPDATED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN",
+    "SKILL_LINES_CHANGED", "TRAIT_CONFIG_UPDATED", "BAG_UPDATE_DELAYED", "BAG_UPDATE_COOLDOWN", "PLAYER_EQUIPMENT_CHANGED",
     "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED",
 }) do events:RegisterEvent(event) end
 events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
@@ -192,6 +256,7 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
     if event == "PLAYER_LOGIN" then
         CraftReadyDB = CraftReadyDB or {}
         CraftReadyDB.characters = CraftReadyDB.characters or {}
+        migrateShortTransmutes(CraftReadyDB)
         local guid = UnitGUID("player")
         character = CraftReadyDB.characters[guid] or { eligible = {}, readyAt = {} }
         CraftReadyDB.characters[guid] = character
@@ -208,8 +273,8 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
             character.transmutes[spellID] = true
             character.eligible[group] = true
         end
-        -- Refining an Onyxia scale also consumes category 310 without teaching a transmute.
-        local key = group or (spellID == REFINE_SCALE and ARCANITE) or spellID
+        -- Elemental Fire has no icon but can briefly block a learned long transmute.
+        local key = group or deviceGroup[spellID] or (spellID == ELEMENTAL_FIRE and ARCANITE) or spellID
         character.readyAt[key] = GetServerTime() + fallbackSeconds[spellID]
         if spellID == MOON then character.moonLearned = true end
         addon.Render()
