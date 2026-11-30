@@ -2,14 +2,35 @@ local _, addon = ...
 
 local MOON, STUDY, SALT = 18560, 1225469, 19566
 local SHAKER_ITEM = 15846
+local ALCHEMY, ARCANITE, GOLD, TRUESILVER = 171, 17187, 11479, 11480
+local REFINE_SCALE = 22430
+local transmutes = {
+    { id = ARCANITE, name = "Alchemy Transmute (shared)", shared = true, icon = "Interface\\Icons\\INV_Misc_StoneTablet_05",
+      recipes = { ARCANITE, 1317279, 17559, 17560, 17561, 17562, 17563, 17564, 17565, 17566, 25146 } },
+    { id = GOLD, name = "Transmute: Iron to Gold", icon = "Interface\\Icons\\INV_Ingot_03", recipes = { GOLD } },
+    { id = TRUESILVER, name = "Transmute: Mithril to Truesilver", icon = "Interface\\Icons\\INV_Ingot_08", recipes = { TRUESILVER } },
+}
 addon.skills = {
     { id = MOON, name = "Mooncloth", icon = "Interface\\Icons\\INV_Fabric_MoonRag_01" },
     { id = STUDY, name = "Dedicated Study", icon = "Interface\\Icons\\INV_Misc_Book_08" },
     { id = SALT, name = "Salt Shaker", icon = "Interface\\Icons\\INV_Egg_05", item = SHAKER_ITEM },
 }
 
--- Used only after a successful cast, while the game is publishing its timer.
-local fallbackHours = { [MOON] = 95, [STUDY] = 23, [SALT] = 71 }
+-- Forever 1.60.1 SpellCategories / SpellCooldowns. Only used between a successful
+-- cast and the client's first positive cooldown reading. Category 310 is shared.
+local fallbackSeconds = {
+    [MOON] = 95 * 3600, [STUDY] = 23 * 3600, [SALT] = 71 * 3600,
+    [GOLD] = 3600, [TRUESILVER] = 3600, [ARCANITE] = 47 * 3600, [1317279] = 47 * 3600,
+    [25146] = 600, [REFINE_SCALE] = 2 * 3600,
+}
+local transmuteGroup = {}
+for _, group in ipairs(transmutes) do
+    table.insert(addon.skills, group)
+    for _, id in ipairs(group.recipes) do
+        transmuteGroup[id] = group.id
+        if not fallbackSeconds[id] then fallbackSeconds[id] = 23 * 3600 end -- Essence conversions.
+    end
+end
 local character, tradeOpen, refreshQueued
 local events = CreateFrame("Frame")
 local secret = issecretvalue or function() return false end
@@ -48,7 +69,7 @@ local function knowsStudy()
     return node and node.entryIDsWithCommittedRanks and next(node.entryIDsWithCommittedRanks) ~= nil
 end
 
-local function moonRecipe()
+local function tradeSource()
     local trade = C_TradeSkillUI
     if (trade.IsTradeSkillLinked and trade.IsTradeSkillLinked())
         or (trade.IsTradeSkillGuild and trade.IsTradeSkillGuild())
@@ -57,13 +78,20 @@ local function moonRecipe()
         or (trade.IsDataSourceChanging and trade.IsDataSourceChanging())
         or (tradeOpen and trade.IsTradeSkillReady and not trade.IsTradeSkillReady()) then return end
     local profession = tradeOpen and trade.GetBaseProfessionInfo()
-    local ownBook = profession and profession.professionID == 197
-    local recipe = trade.GetRecipeInfo(MOON)
+    if tradeOpen and not (profession and profession.professionID) then return end
+    return true, profession and profession.professionID or nil
+end
+
+local function readRecipe(id, professionID, readable, openProfession, alreadyKnown)
+    if not readable or (openProfession and openProfession ~= professionID) then return end
+    local trade = C_TradeSkillUI
+    local ownBook = openProfession == professionID
+    local recipe = trade.GetRecipeInfo(id)
     local learned = recipe and recipe.learned
-    if not learned and ownBook and recipe then return false end
-    if not learned and not known(MOON) and not character.moonLearned then return end
-    local seconds = trade.GetRecipeCooldown and trade.GetRecipeCooldown(MOON)
-    if secret(seconds) then seconds = nil end
+    if learned == false and ownBook then return false end
+    if not learned and not alreadyKnown then return end
+    local seconds = trade.GetRecipeCooldown and trade.GetRecipeCooldown(id)
+    if secret(seconds) then return learned or nil end
     if seconds == nil and learned and ownBook and trade.GetRecipeCooldown then seconds = 0 end
     return learned or nil, seconds
 end
@@ -85,10 +113,43 @@ local function record(id, eligible, seconds, now)
     return changed
 end
 
+local function refreshAlchemy(readable, openProfession, now)
+    local learned = character.transmutes
+    local alchemist = skillRank(ALCHEMY) > 0 or known(2259) or openProfession == ALCHEMY
+    if not alchemist and not learned then return false end
+    if not alchemist and skillRank(95) > 0 then
+        character.transmutes = nil
+        for _, group in ipairs(transmutes) do character.eligible[group.id] = nil end
+        return true
+    end
+    learned = learned or {}
+    character.transmutes = learned
+    local changed = false
+    for _, group in ipairs(transmutes) do
+        local eligible, longest
+        for _, id in ipairs(group.recipes) do
+            local inSpellbook = known(id)
+            local inRecipeBook, recipeCD = readRecipe(id, ALCHEMY, readable, openProfession, inSpellbook or learned[id])
+            if inSpellbook or inRecipeBook ~= nil then
+                local knows = inSpellbook or inRecipeBook or nil
+                if learned[id] ~= knows then learned[id], changed = knows, true end
+            end
+            if learned[id] then
+                eligible = true
+                local spellCD = spellRemaining(id)
+                if recipeCD or spellCD then longest = math.max(longest or 0, recipeCD or 0, spellCD or 0) end
+            end
+        end
+        if record(group.id, eligible, longest, now) then changed = true end
+    end
+    return changed
+end
+
 local function refresh()
     if not character then return end
     local now = GetServerTime()
-    local learned, recipeSeconds = moonRecipe()
+    local readable, openProfession = tradeSource()
+    local learned, recipeSeconds = readRecipe(MOON, 197, readable, openProfession, known(MOON) or character.moonLearned)
     if learned ~= nil then character.moonLearned = learned end
     local tailor = skillRank(197)
     if character.moonLearned and tailor == 0 and not known(3908) and skillRank(95) > 0 then character.moonLearned = nil end
@@ -108,7 +169,8 @@ local function refresh()
         if spellSeconds and spellSeconds > 0 then saltSeconds = math.max(saltSeconds or 0, spellSeconds) end
     end
     local saltChanged = record(SALT, hasShaker, saltSeconds, now)
-    if moonChanged or studyChanged or saltChanged then addon.Render() end
+    local alchemyChanged = refreshAlchemy(readable, openProfession, now)
+    if moonChanged or studyChanged or saltChanged or alchemyChanged then addon.Render() end
 end
 
 local function queueRefresh()
@@ -139,8 +201,16 @@ events:SetScript("OnEvent", function(_, event, unit, _, spellID)
         addon.Render() -- Also show other characters when this character tracks nothing.
         C_Timer.After(2, refresh)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-        if not character or secret(spellID) or not fallbackHours[spellID] then return end
-        character.readyAt[spellID] = GetServerTime() + fallbackHours[spellID] * 3600
+        if not character or secret(spellID) or not fallbackSeconds[spellID] then return end
+        local group = transmuteGroup[spellID]
+        if group then
+            character.transmutes = character.transmutes or {}
+            character.transmutes[spellID] = true
+            character.eligible[group] = true
+        end
+        -- Refining an Onyxia scale also consumes category 310 without teaching a transmute.
+        local key = group or (spellID == REFINE_SCALE and ARCANITE) or spellID
+        character.readyAt[key] = GetServerTime() + fallbackSeconds[spellID]
         if spellID == MOON then character.moonLearned = true end
         addon.Render()
         queueRefresh()

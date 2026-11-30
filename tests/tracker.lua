@@ -17,8 +17,8 @@ UIParent = { GetCenter = function() return 0, 0 end }
 GameTooltip = {
     IsOwned = function(self, icon) return self.owner == icon end,
     SetOwner = function(self, icon) self.owner = icon end,
-    ClearLines = function(self) self.lines = {} end,
-    SetText = noop, AddLine = noop, Show = noop,
+    ClearLines = function(self) self.lines, self.notes = {}, {} end,
+    SetText = noop, AddLine = function(self, note) table.insert(self.notes, note) end, Show = noop,
     AddDoubleLine = function(self, name, status) self.lines[#self.lines + 1] = { name, status } end,
     Hide = function(self) self.owner = nil end,
 }
@@ -56,7 +56,7 @@ C_Spell = {
         local length = actor.cooldowns[id] or 0
         return { startTime = length > 0 and actor.started or 0, duration = length, isEnabled = true }
     end,
-    GetSpellInfo = function() end, GetSpellTexture = function() end,
+    GetSpellInfo = function(id) return {name = "Spell " .. id} end, GetSpellTexture = function() end,
 }
 C_Item = {
     GetItemNameByID = noop, GetItemIconByID = noop,
@@ -73,9 +73,16 @@ C_Traits = {
 }
 C_TradeSkillUI = {
     IsTradeSkillLinked = function() return actor.linked end,
-    GetBaseProfessionInfo = function() return { professionID = 197 } end,
-    GetRecipeInfo = function() return actor.recipe end,
-    GetRecipeCooldown = function() return actor.recipeCD end,
+    IsDataSourceChanging = function() return actor.changing end,
+    GetBaseProfessionInfo = function() return { professionID = actor.profession or 197 } end,
+    GetRecipeInfo = function(id)
+        if id == 18560 then return actor.recipe end
+        return actor.recipes and actor.recipes[id]
+    end,
+    GetRecipeCooldown = function(id)
+        if id == 18560 then return actor.recipeCD end
+        return actor.recipeTimes and actor.recipeTimes[id]
+    end,
 }
 local function timer(delay, fn)
     local t = { due = now + delay, fn = fn, Cancel = function(self) self.cancelled = true end }
@@ -196,3 +203,60 @@ advance(56)
 checkIcons(0, 1, 0)
 assert(icons[2].timer.text == "1h" and icons[2].count.text == "1")
 print("PASS: tracker, default timers, persisted settings, mixed alts, tooltip and countdown transitions")
+
+local ARC, LEGION, AIR, FIRE, GOLD, SILVER = 17187, 1317279, 17559, 25146, 11479, 11480
+local alch = { guid = "alch", ranks = {[171]=300,[95]=200}, known = {}, cooldowns = {},
+    profession = 171, linked = true, recipes = {}, recipeTimes = {} }
+for _, id in ipairs({ARC, LEGION, AIR, 17560, 17561, 17562, 17563, 17564, 17565, 17566, FIRE, GOLD, SILVER}) do
+    alch.recipes[id] = {learned = true}
+end
+login(alch)
+fire("TRADE_SKILL_SHOW")
+advance(1)
+assert(not icons[4].shown and not icons[5].shown and not icons[6].shown)
+alch.linked, alch.changing = false, true
+fire("TRADE_SKILL_LIST_UPDATE")
+advance(1)
+assert(not icons[4].shown)
+alch.changing, alch.recipeTimes[LEGION] = false, 1800
+fire("TRADE_SKILL_LIST_UPDATE")
+advance(1)
+local data = CraftReadyDB.characters.alch
+assert(#icons == 6 and #icons[4].pending == 1 and icons[4].timer.text == "30m")
+assert(#icons[5].names == 1 and #icons[6].names == 1)
+icons[4].scripts.OnEnter(icons[4])
+assert(icons[4].label == "Alchemy Transmute (shared)" and GameTooltip.notes[1]:find(tostring(LEGION), 1, true))
+icons[4].scripts.OnLeave()
+alch.recipeTimes[LEGION] = nil
+for _, cast in ipairs({{ARC,169200},{LEGION,169200},{AIR,82800},{17560,82800},{17561,82800},
+    {17562,82800},{17563,82800},{17564,82800},{17565,82800},{17566,82800},{FIRE,600},{22430,7200}}) do
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", cast[1])
+    assert(data.readyAt[ARC] == now + cast[2] and not data.transmutes[22430])
+    advance(1)
+    assert(data.readyAt[ARC] == now + cast[2] - 1 and #icons[5].names == 1 and #icons[6].names == 1)
+end
+alch.recipeTimes[AIR] = 45 -- A learned recipe reports the true shared cooldown.
+fire("TRADE_SKILL_LIST_UPDATE")
+advance(1)
+assert(data.readyAt[ARC] == now + 45)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", GOLD)
+assert(data.readyAt[GOLD] == now + 3600 and #icons[6].names == 1)
+fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", SILVER)
+assert(data.readyAt[SILVER] == now + 3600 and data.readyAt[ARC] == now + 45)
+local other = { guid="other", realm="Other", ranks={[171]=275}, known={[AIR]=true}, cooldowns={} }
+login(other)
+assert(#icons[4].names == 1 and #icons[4].pending == 1 and icons[4].count.text == "1")
+SlashCmdList.CRAFTREADY("timers off")
+assert(icons[4].shown and not icons[5].shown and not icons[6].shown)
+advance(46)
+assert(#icons[4].names == 2 and not icons[5].shown)
+advance(3600)
+assert(icons[5].shown and icons[6].shown and #icons[5].names == 1)
+other.ranks, other.known = {[95]=200}, {}
+fire("SKILL_LINES_CHANGED")
+advance(1)
+assert(not CraftReadyDB.characters.other.eligible[ARC] and #icons[4].names == 1)
+alch.recipeTimes, alch.recipes = {}, {}
+login(alch)
+assert(#icons[4].names == 1 and #icons[5].names == 1 and #icons[6].names == 1)
+print("PASS: 13 alchemy transmutes, three cooldowns, learned recipes, foreign books, live corrections and offline alts")

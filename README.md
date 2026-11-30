@@ -1,6 +1,12 @@
 # Craft Ready
 
-Craft Ready tracks **Mooncloth**, **Dedicated Study**, and the **Salt Shaker** across your World of Warcraft Forever characters. A colored icon means at least one character is ready. A gray icon shows how long until the first character is ready. When some characters are ready and others are waiting, the top number counts the ready characters and the bottom timer shows the next cooldown. Hover over an icon to see each character's status.
+Craft Ready tracks **Mooncloth**, **Dedicated Study**, **Salt Shaker** and **Alchemy transmutes** across your World of Warcraft Forever characters. A colored icon means at least one character is ready. A gray icon shows how long until the first character is ready. When some characters are ready and others are waiting, the top number counts the ready characters and the bottom timer shows the next cooldown. Hover over an icon to see each character's status.
+
+## Alchemy
+
+Log into each alchemist and open their own Alchemy window once to register learned recipes and any cooldowns already running. Iron to Gold and Mithril to Truesilver each have a separate one-hour timer. Arcanite, Legionite, the eight essence conversions and Elemental Fire use one shared icon. Hover over it to see which recipes each character knows.
+
+The tracker reads the cooldown reported by the game. After a successful cast it can immediately start the expected timer for that recipe, including 47 hours for Arcanite or Legionite, 23 hours for an essence conversion, and 10 minutes for Elemental Fire. These groups follow the Forever client's [spell categories](https://wago.tools/db2/SpellCategories?build=1.60.1.71139) and [cooldown data](https://wago.tools/db2/SpellCooldowns?build=1.60.1.71139).
 
 ## Show or hide cooldowns
 
@@ -16,4 +22,4 @@ If a learned Mooncloth recipe does not appear on the first visit, open that char
 
 ## Position the icons
 
-Type `/craftready move` to show all three icons in preview. Drag the handle and click **Done** to save the account-wide position. Use `/craftready reset` to restore the default position.
+Type `/craftready move` to preview all icons. Drag the handle and click **Done** to save the account-wide position. Use `/craftready reset` to restore the default position.

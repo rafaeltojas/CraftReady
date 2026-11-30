@@ -1,6 +1,6 @@
 local _, addon = ...
 local SIZE, GAP = 30, 4
-local WIDTH = 3 * SIZE + 2 * GAP
+local MIN_WIDTH = 3 * SIZE + 2 * GAP
 local bar, handle, icons = nil, nil, {}
 local moving, wakeTimer, wakeAt, timerSetting
 
@@ -29,13 +29,31 @@ local function countdown(seconds, detailed)
     return math.ceil(seconds) .. "s", 1
 end
 
-local function tooltip(icon, now)
+local function recipeList(ids, character)
+    local names = {}
+    for _, id in ipairs(ids) do
+        if character.transmutes and character.transmutes[id] then
+            local info = C_Spell.GetSpellInfo(id)
+            if info and info.name then names[#names + 1] = info.name end
+        end
+    end
+    return table.concat(names, ", ")
+end
+
+local function tooltip(icon, now, recipes)
     GameTooltip:ClearLines()
     GameTooltip:SetText(icon.label, 1, 0.82, 0)
-    for _, name in ipairs(icon.names) do GameTooltip:AddDoubleLine(name, "Ready", 1, 1, 1, 0.45, 1, 0.45) end
+    local function listRecipes(name)
+        if recipes and recipes[name] ~= "" then GameTooltip:AddLine(recipes[name], 0.75, 0.75, 0.75, true) end
+    end
+    for _, name in ipairs(icon.names) do
+        GameTooltip:AddDoubleLine(name, "Ready", 1, 1, 1, 0.45, 1, 0.45)
+        listRecipes(name)
+    end
     for _, entry in ipairs(icon.pending) do
         local label = countdown(entry.at - now, true)
         GameTooltip:AddDoubleLine(entry.name, label, 1, 1, 1, 1, 0.82, 0.4)
+        listRecipes(entry.name)
     end
     if #icon.names == 0 and #icon.pending == 0 then GameTooltip:AddLine("Position preview", 0.75, 0.75, 0.75) end
     GameTooltip:Show()
@@ -51,15 +69,16 @@ end
 
 function addon.InitializeDisplay()
     bar = CreateFrame("Frame", "CraftReadyIndicators", UIParent)
-    bar:SetSize(WIDTH, SIZE + 22)
+    bar:SetSize(MIN_WIDTH, SIZE + 22)
     bar:SetClampedToScreen(true)
     bar:SetMovable(true)
     bar:Hide()
     position()
 
     handle = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
-    handle:SetSize(WIDTH, 21)
+    handle:SetHeight(21)
     handle:SetPoint("TOPLEFT")
+    handle:SetPoint("TOPRIGHT")
     handle:SetText("Drag  /  Done")
     handle:RegisterForDrag("LeftButton")
     handle:SetScript("OnDragStart", function() bar:StartMoving() end)
@@ -82,7 +101,13 @@ function addon.InitializeDisplay()
         texture:SetTexture(asset or skill.icon)
         icon.texture = texture
         local info = C_Spell.GetSpellInfo(skill.id)
-        icon.label = skill.item and (C_Item.GetItemNameByID(skill.item) or skill.name) or (info and info.name or skill.name)
+        if skill.shared then
+            icon.label = skill.name
+        elseif skill.item then
+            icon.label = C_Item.GetItemNameByID(skill.item) or skill.name
+        else
+            icon.label = info and info.name or skill.name
+        end
         icon.count = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
         icon.count:SetPoint("TOPRIGHT", -1, -1)
         icon.timer = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
@@ -122,9 +147,13 @@ function addon.Render()
     for index, skill in ipairs(addon.skills) do
         local icon, names, pending = icons[index], {}, {}
         local hovered = GameTooltip:IsOwned(icon)
+        local recipes = hovered and skill.shared and {}
         for _, character in pairs(CraftReadyDB.characters) do
             local at = character.eligible[skill.id] and character.readyAt[skill.id]
             if at then
+                if recipes and (at <= now or CraftReadyDB.showCooldowns) then
+                    recipes[character.name] = recipeList(skill.recipes, character)
+                end
                 if at <= now then
                     names[#names + 1] = character.name
                 else
@@ -157,13 +186,14 @@ function addon.Render()
             end
             icon.timer:SetText(label)
             icon:Show()
-            if hovered then tooltip(icon, now) end
+            if hovered then tooltip(icon, now, recipes) end
             visible = visible + 1
         else
             if GameTooltip:IsOwned(icon) then GameTooltip:Hide() end
             icon:Hide()
         end
     end
+    bar:SetWidth(math.max(MIN_WIDTH, visible * (SIZE + GAP) - GAP))
     bar:SetShown(visible > 0)
     if nearest ~= wakeAt then
         if wakeTimer then wakeTimer:Cancel() end
