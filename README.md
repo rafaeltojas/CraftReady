@@ -1,6 +1,10 @@
 # Craft Ready
 
-Craft Ready shows when a character on your World of Warcraft Forever account can use **Mooncloth**, **Dedicated Study**, or the **Salt Shaker**. Each skill has one icon. Hover over it to see which characters are ready. A number appears when two or more characters are ready for the same skill. When everyone is on cooldown, the icon disappears.
+Craft Ready tracks **Mooncloth**, **Dedicated Study**, and the **Salt Shaker** across your World of Warcraft Forever characters. A colored icon means at least one character is ready. A gray icon shows how long until the first character is ready. When some characters are ready and others are waiting, the top number counts the ready characters and the bottom timer shows the next cooldown. Hover over an icon to see each character's status.
+
+## Show or hide cooldowns
+
+**Show remaining cooldowns** is on by default for the whole account. Turn it off under **Settings → AddOns → Craft Ready** to show only ready skills. You can also use `/craftready timers off` and `/craftready timers on`.
 
 ## Installation
 

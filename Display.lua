@@ -2,7 +2,7 @@ local _, addon = ...
 local SIZE, GAP = 30, 4
 local WIDTH = 3 * SIZE + 2 * GAP
 local bar, handle, icons = nil, nil, {}
-local moving, wakeTimer, wakeAt
+local moving, wakeTimer, wakeAt, timerSetting
 
 local function position()
     local pos = CraftReadyDB.position
@@ -19,11 +19,25 @@ local function endDrag()
     position()
 end
 
-local function tooltip(icon)
-    GameTooltip:SetOwner(icon, "ANCHOR_RIGHT")
+-- Return the label and how many seconds it will stay accurate.
+local function countdown(seconds, detailed)
+    local hours = math.floor(seconds / 3600)
+    local minutes = math.floor(seconds / 60)
+    if hours > 0 and not detailed then return hours .. "h", seconds % 3600 + 1 end
+    if hours > 0 then return ("%dh %02dm"):format(hours, minutes % 60), seconds % 60 + 1 end
+    if minutes > 0 then return minutes .. "m", seconds % 60 + 1 end
+    return math.ceil(seconds) .. "s", 1
+end
+
+local function tooltip(icon, now)
+    GameTooltip:ClearLines()
     GameTooltip:SetText(icon.label, 1, 0.82, 0)
-    for _, name in ipairs(icon.names) do GameTooltip:AddLine(name, 1, 1, 1) end
-    if #icon.names == 0 then GameTooltip:AddLine("Position preview", 0.75, 0.75, 0.75) end
+    for _, name in ipairs(icon.names) do GameTooltip:AddDoubleLine(name, "Ready", 1, 1, 1, 0.45, 1, 0.45) end
+    for _, entry in ipairs(icon.pending) do
+        local label = countdown(entry.at - now, true)
+        GameTooltip:AddDoubleLine(entry.name, label, 1, 1, 1, 1, 0.82, 0.4)
+    end
+    if #icon.names == 0 and #icon.pending == 0 then GameTooltip:AddLine("Position preview", 0.75, 0.75, 0.75) end
     GameTooltip:Show()
 end
 
@@ -66,14 +80,39 @@ function addon.InitializeDisplay()
         texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         local asset = skill.item and C_Item.GetItemIconByID(skill.item) or C_Spell.GetSpellTexture(skill.id)
         texture:SetTexture(asset or skill.icon)
+        icon.texture = texture
         local info = C_Spell.GetSpellInfo(skill.id)
         icon.label = skill.item and (C_Item.GetItemNameByID(skill.item) or skill.name) or (info and info.name or skill.name)
         icon.count = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-        icon.count:SetPoint("BOTTOMRIGHT", -2, 2)
-        icon:SetScript("OnEnter", tooltip)
+        icon.count:SetPoint("TOPRIGHT", -1, -1)
+        icon.timer = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        icon.timer:SetPoint("BOTTOM", 0, 1)
+        icon:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            addon.Render()
+        end)
         icon:SetScript("OnLeave", function() GameTooltip:Hide() end)
         icons[index] = icon
     end
+
+    if CraftReadyDB.showCooldowns == nil then CraftReadyDB.showCooldowns = true end
+    local category = Settings.RegisterVerticalLayoutCategory("Craft Ready")
+    timerSetting = Settings.RegisterAddOnSetting(category, "CRAFT_READY_SHOW_COOLDOWNS", "showCooldowns",
+        CraftReadyDB, Settings.VarType.Boolean, "Show remaining cooldowns", true)
+    timerSetting:SetValueChangedCallback(function() addon.Render() end)
+    Settings.CreateCheckbox(category, timerSetting,
+        "Show the next cooldown on each icon and the time left for each character in the tooltip.")
+    Settings.RegisterAddOnCategory(category)
+end
+
+local function soonest(a, b)
+    if not a or b < a then return b end
+    return a
+end
+
+local function pendingOrder(a, b)
+    if a.at == b.at then return a.name < b.name end
+    return a.at < b.at
 end
 
 function addon.Render()
@@ -81,26 +120,44 @@ function addon.Render()
     local now = GetServerTime()
     local nearest, visible = nil, 0
     for index, skill in ipairs(addon.skills) do
-        local icon, names = icons[index], {}
+        local icon, names, pending = icons[index], {}, {}
+        local hovered = GameTooltip:IsOwned(icon)
         for _, character in pairs(CraftReadyDB.characters) do
             local at = character.eligible[skill.id] and character.readyAt[skill.id]
             if at then
                 if at <= now then
                     names[#names + 1] = character.name
-                elseif not nearest or at < nearest then
-                    nearest = at
+                else
+                    nearest = soonest(nearest, at)
+                    if CraftReadyDB.showCooldowns then
+                        pending[#pending + 1] = { name = character.name, at = at }
+                        if hovered then
+                            local _, delay = countdown(at - now, true)
+                            nearest = soonest(nearest, now + delay)
+                        end
+                    end
                 end
             end
         end
         table.sort(names)
-        icon.names = names
-        if #names > 0 or moving then
+        table.sort(pending, pendingOrder)
+        icon.names, icon.pending = names, pending
+        if #names > 0 or #pending > 0 or moving then
             icon:ClearAllPoints()
             icon:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", visible * (SIZE + GAP), 0)
-            icon:SetAlpha(#names > 0 and 1 or 0.55)
-            icon.count:SetText(#names > 1 and tostring(#names) or "")
+            icon:SetAlpha((#names > 0 or #pending > 0) and 1 or 0.55)
+            icon.texture:SetDesaturated(#names == 0 and #pending > 0)
+            local showCount = #names > 1 or (#names > 0 and #pending > 0)
+            icon.count:SetText(showCount and tostring(#names) or "")
+            local label = ""
+            if pending[1] then
+                local delay
+                label, delay = countdown(pending[1].at - now, false)
+                nearest = soonest(nearest, now + delay)
+            end
+            icon.timer:SetText(label)
             icon:Show()
-            if GameTooltip:IsOwned(icon) then tooltip(icon) end
+            if hovered then tooltip(icon, now) end
             visible = visible + 1
         else
             if GameTooltip:IsOwned(icon) then GameTooltip:Hide() end
@@ -130,9 +187,11 @@ SlashCmdList.CRAFTREADY = function(text)
         position()
     elseif text == "lock" then
         setMoving(false)
+    elseif text == "timers on" or text == "timers off" then
+        if timerSetting then timerSetting:SetValue(text == "timers on") end
     elseif text == "" or text == "move" then
         setMoving(text == "move" or not moving)
     else
-        print("Craft Ready  |  /craftready move  |  /craftready lock  |  /craftready reset")
+        print("Craft Ready  |  /craftready move  |  /craftready lock  |  /craftready reset  |  /craftready timers on/off")
     end
 end

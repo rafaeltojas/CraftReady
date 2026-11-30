@@ -14,7 +14,28 @@ local function widget()
     end })
 end
 UIParent = { GetCenter = function() return 0, 0 end }
-GameTooltip = { IsOwned = function() return false end }
+GameTooltip = {
+    IsOwned = function(self, icon) return self.owner == icon end,
+    SetOwner = function(self, icon) self.owner = icon end,
+    ClearLines = function(self) self.lines = {} end,
+    SetText = noop, AddLine = noop, Show = noop,
+    AddDoubleLine = function(self, name, status) self.lines[#self.lines + 1] = { name, status } end,
+    Hide = function(self) self.owner = nil end,
+}
+local checkbox
+Settings = {
+    VarType = { Boolean = "boolean" },
+    RegisterVerticalLayoutCategory = function(name) return name end,
+    RegisterAddOnSetting = function(category, _, key, db, _, _, default)
+        assert(category == "Craft Ready" and default == true)
+        return {
+            SetValueChangedCallback = function(self, cb) self.callback = cb end,
+            SetValue = function(self, value) db[key] = value; self.callback(self, value) end,
+        }
+    end,
+    CreateCheckbox = function(_, setting) checkbox = setting end,
+    RegisterAddOnCategory = noop,
+}
 SlashCmdList = {}
 function CreateFrame(kind, name, parent)
     local frame = widget()
@@ -82,31 +103,34 @@ local function login(data)
     fire("PLAYER_LOGIN")
     advance(2)
 end
-local function checkIcons(moon, study, salt)
+local function checkIcons(moon, study, salt, waiting)
     for i, count in ipairs({moon, study, salt}) do
         assert(#icons[i].names == count, "Unexpected character count at icon " .. i)
-        assert(icons[i].shown == (count > 0), "Unexpected visibility at icon " .. i)
+        local visible = count > 0 or (waiting or ""):find(tostring(i), 1, true) ~= nil
+        assert(icons[i].shown == visible, "Unexpected visibility at icon " .. i)
     end
 end
 local MOON, STUDY, SALT = 18560, 1225469, 19566
 local a = { guid = "a", known = {[STUDY] = true}, ranks = {[197] = 300, [165] = 250},
     cooldowns = {}, shaker = 1, linked = true, recipe = { learned = true } }
 login(a)
+assert(CraftReadyDB.showCooldowns == true)
 fire("TRADE_SKILL_SHOW")
 advance(1)
 checkIcons(0, 1, 1) -- A linked recipe must not register a tailor.
 a.linked, a.recipeCD = false, 60
 fire("TRADE_SKILL_LIST_UPDATE")
 advance(1)
-checkIcons(0, 1, 1)
+checkIcons(0, 1, 1, "1")
+assert(icons[1].timer.text == "1m")
 a.recipeCD = nil
 fire("TRADE_SKILL_CLOSE")
 advance(1)
 assert(CraftReadyDB.characters.a.readyAt[MOON] > now)
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 19567) -- Crafted the device.
-checkIcons(0, 1, 1)
+checkIcons(0, 1, 1, "1")
 fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", SALT)
-checkIcons(0, 1, 0)
+checkIcons(0, 1, 0, "13")
 a.itemCD, a.started = 120, uptime
 advance(1)
 assert(CraftReadyDB.characters.a.readyAt[SALT] == now + 119)
@@ -114,15 +138,29 @@ fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", STUDY)
 advance(1)
 assert(CraftReadyDB.characters.a.readyAt[STUDY] > now + 82000) -- Delayed API returns zero.
 local b = { guid = "b", realm = "Second", known = {}, committed = true, ranks = {}, cooldowns = {[STUDY] = 1.5} }
+SlashCmdList.CRAFTREADY("timers off")
 login(b)
 checkIcons(0, 1, 0)
+assert(CraftReadyDB.showCooldowns == false and icons[2].timer.text == "")
+checkbox:SetValue(true)
+checkIcons(0, 1, 0, "13")
+assert(icons[2].count.text == "1" and icons[2].timer.text == "22h")
+icons[2].scripts.OnEnter(icons[2])
+assert(GameTooltip.lines[1][1] == "Test - Second" and GameTooltip.lines[1][2] == "Ready")
+assert(GameTooltip.lines[2][1] == "Test - First" and GameTooltip.lines[2][2] == "22h 59m")
+checkbox:SetValue(false)
+assert(#GameTooltip.lines == 1 and icons[2].count.text == "")
+SlashCmdList.CRAFTREADY("timers on")
+icons[2].scripts.OnLeave()
 advance(65)
-checkIcons(1, 1, 0)
+checkIcons(1, 1, 0, "3")
+assert(icons[3].timer.text:match("^%d+s$"))
 advance(60)
 checkIcons(1, 1, 1) -- Two offline timers expired while playing b.
 advance(23 * 3600)
 checkIcons(1, 2, 1)
 assert(icons[2].count.text == "2" and icons[2].names[2] == "Test - Second")
+assert(icons[2].timer.text == "" and #icons[2].pending == 0)
 -- Inventory, learned recipes and perks can change independently.
 a.shaker, a.recipe, a.known[STUDY] = 0, { learned = false }, nil
 login(a)
@@ -141,4 +179,20 @@ assert(CraftReadyDB.position.x == 100 and CraftReadyDB.position.y == 80)
 assert(not CraftReadyIndicators.shown)
 SlashCmdList.CRAFTREADY("reset")
 assert(not CraftReadyDB.position)
-print("PASS: eligibility, linked recipes, casts, live timers, alts, expiry, grouping, visibility and positioning")
+-- A returning account with a 1.0 database gets visible timers without losing its records.
+CraftReadyDB.showCooldowns = nil
+CraftReadyDB.characters.a.eligible[STUDY] = true
+CraftReadyDB.characters.a.readyAt[STUDY] = now + 3665
+b.committed, b.cooldowns[STUDY] = true, 62
+login(b)
+checkIcons(0, 0, 0, "2")
+assert(icons[2].timer.text == "1m" and icons[2].pending[1].name == "Test - Second")
+advance(3)
+assert(icons[2].timer.text == "57s")
+advance(1)
+advance(1)
+assert(icons[2].timer.text == "55s")
+advance(56)
+checkIcons(0, 1, 0)
+assert(icons[2].timer.text == "1h" and icons[2].count.text == "1")
+print("PASS: tracker, default timers, persisted settings, mixed alts, tooltip and countdown transitions")
