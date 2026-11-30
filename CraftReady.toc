@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Craft Ready
+## Notes: Shows account-wide ready indicators for Mooncloth, Dedicated Study and Salt Shaker. Use /craftready to move them.
+## Category: Professions
+## IconTexture: Interface\Icons\INV_Fabric_MoonRag_01
+## Version: 1.0.0
+## SavedVariables: CraftReadyDB
+
+Tracker.lua
+Display.lua
