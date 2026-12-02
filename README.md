@@ -2,6 +2,8 @@
 
 Craft Ready tracks profession cooldowns **longer than one hour** across your World of Warcraft Forever characters. A colored icon means at least one character is ready. A gray icon shows how long until the first character is ready. When some characters are ready and others are waiting, the top number counts the ready characters and the bottom timer shows the next cooldown. Hover over an icon to see each character's status.
 
+[What's new in each version](CHANGELOG.md)
+
 | Profession | Cooldown | Time after use |
 | --- | --- | --- |
 | Tailoring | Mooncloth | 95h |
